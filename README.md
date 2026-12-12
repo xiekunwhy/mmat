@@ -1,74 +1,149 @@
 # mmat
 
-My minimal alignment toolkit: a Rust library and command for two jobs, aligning two genomes as
-[FastGA](https://github.com/thegenemyers/FASTGA) does (the same alignments, faster, with no index files),
-and placing pieces of sequence in a genome with e-values as blastn does (without a database step).
+[English](README.en.md) | [中文说明](README.zh-CN.md)
 
-Five commands:
+My minimal alignment toolkit: a Rust library and command for whole-genome alignment compatible with FastGA 1.5.1, and BLAST-like placement of sequences in a genome.
 
-- `mmat search QUERIES GENOME`: blastn `-task dc-megablast -outfmt 6`, without `makeblastdb`, reading
-  the genome as it is (FASTA, gzip, BGZF, zstd); `--task megablast` (blastn's default), `--task
-  blastn` and `--task blastn-short` do what those tasks of blastn do. On 2,000 1-kb pieces against a 319 Mb butterfly
-  genome its output is byte-identical to blastn 2.16.0's (4.26 million lines), in about a third of
-  the time. `--format sam` writes blastn's SAM (`-outfmt '17 SQ SR'`), byte-identical too apart
-  from the `@PG` line, and `--format cram` the same records as CRAM, with the genome as reference.
-- `mmat place QUERIES GENOME`: each query's best place (blastn's best for 99.55% of those
-  pieces), the best elsewhere and how many places it has, 18 times faster than blastn. As a table,
-  or as SAM or CRAM with one record per query (unplaced queries unmapped).
-- `mmat align GENOME_A [GENOME_B]`: FastGA 1.5.1's PAF between two genomes, or a genome and
-  itself, without its index files (`--fastga 1.2` for FastGA 1.2's): once sorted, the same lines
-  as FastGA's on every pair tried, in FastGA's one-thread order at any thread count. At 8 threads
-  it is 2.5 to 4.3 times faster than FastGA, a genome against itself included.
-  `-M` (`--soft-mask`) soft-masks adaptive seeds in lower-case stretches of the FASTAs, and
-  `--mask-query` / `--mask-target` soft-mask intervals from one or more standard `.bed` (or
-  `.bed.gz`) files (unioned together, without FastGA's `.1ano` step).
-  `-F pafx`, `-F pafm`, `-F pafs` and `-F pafS` (or combinations such as `-F pafxs`) add FastGA's
-  `cg:Z:` CIGARs and `cs:Z:` difference strings (`-paf[mxsS]*`), and `-F psl` writes its PSL
-  (`-psl`).
-  `-F sam` and `-F cram` write the same alignments as SAM or CRAM records, with the second genome
-  as the reference (PAF's target) and the -pafx paths as CIGARs (`--eqx` for = and X), primary,
-  supplementary and secondary as minimap2 marks them (FastGA writes no SAM).
-  `--counts` gives the counts FastGA's `-v` prints, `--counts=tsv` the same as a table.
-- `mmat compat FastGA ARGS...`: FastGA 1.5.1's own command line, unchanged (`-M -pafxs -T16 A.fa
-  #repeats.bed B.fa`), run as `mmat align`; what mmat does not do (FastGA's `.1aln`, `.1gdb`,
-  `.gix` and `.1ano` files) is refused in one line.
-- `mmat index GENOME`: saves the genome, packed, with the places of its seed words, as
-  `GENOME.mmat` (1.4 GB for the 319 Mb genome, built in 13 s). `search` and `place` use it when it
-  is there, with the same output: they read no FASTA, and look a few queries' words up rather than
-  scanning the genome. A one-query search of that genome takes 0.52 s rather than 0.96 s (0.36 s
-  with the index given in place of the genome, which skips checking it against the genome), and
-  through the library 0.09 s rather than 2.4 s (median, one thread).
+This fork adds FastGA 1.5.1 compatibility, optional FastGA 1.2 behavior, soft masking, PAF `cs:Z:` output, and deterministic parallel processing across the alignment pipeline.
 
-Not written yet: FastGA's `.1aln` output. `mmat --help` maps FastGA
-and blastn command lines to mmat's, and `mmat COMMAND --help` describes each output column by
-column.
+## AI assistance disclosure
 
-The library (`mmat`, the same crate) gives the same results as values: `mmat::align::align_each`
-each genome alignment, `mmat::search::search` each query's hits and `mmat::search::place` its
-place, with the alignment's CIGAR if asked for (`AlignOptions::cigar`), and writers for PAF,
-BLAST tables, SAM and CRAM (`mmat::sam`, and `mmat::align::align_sam` for genome alignments; CRAM
-through [mmst](https://crates.io/crates/mmst), the default `cram` feature); `mmat::Index` searches
-a saved index, one query at a time if need be.
-Its documentation is on [docs.rs](https://docs.rs/mmat).
+This change set was developed with AI assistance using the following tools and models:
+
+- **Gemini 4 Carbon, highest thinking level**.
+- **Kimi K3.1 Pro, max thinking level**.
 
 ## Install
 
-Binaries for Linux (x86-64) and macOS (Intel and Apple Silicon) are on the
-[releases page](https://github.com/ARU-life-sciences/mmat/releases). With Rust 1.91 or later:
+### Static Linux x86-64 executable
+
+Download `mmat-v0.3.0-x86_64-unknown-linux-gnu.tar.gz` from this fork's [releases page](https://github.com/xiekunwhy/mmat/releases), then run:
 
 ```sh
+tar -xzf mmat-v0.3.0-x86_64-unknown-linux-gnu.tar.gz
+./mmat --version
+./mmat align --help
+```
+
+The executable is statically linked and does not require Rust, Cargo, or a C/C++ runtime on the target Linux x86-64 machine. `SHA256SUMS.txt` contains checksums for the executable and archive.
+
+### Build from source
+
+Rust 1.91 or newer is required:
+
+```sh
+cargo install --path .
+# or, for the upstream crate:
 cargo install mmat
 ```
 
-The fastest code paths use AVX2 on x86-64 CPUs; elsewhere mmat runs plain code with the same
-output.
+The fastest code paths use AVX2 on x86-64 CPUs; other supported CPUs use scalar code with the same output.
 
-## More
+## Commands
 
-In the repository, `PLAN.md` has the stages and their results, `bench/` the comparisons with
-FastGA and blastn, `notes/` a review of FastGA 1.2's bugs, and `docs/scope.pdf` the design.
+- `mmat search QUERIES GENOME`: BLAST-like sequence search with e-values, tabular output, SAM, or CRAM.
+- `mmat place QUERIES GENOME`: report each query's best placement and alternatives as a table, SAM, or CRAM.
+- `mmat align GENOME_A [GENOME_B]`: align two genomes, or one genome with itself, using FastGA 1.5.1 behavior by default and no persistent index files.
+- `mmat compat FastGA ARGS...`: run a FastGA-compatible command line through `mmat align`.
+- `mmat index GENOME`: save a reusable genome index for `search` and `place`.
+
+The library exposes the same alignment, search, placement, PAF, SAM, and CRAM functionality as Rust values.
+
+## FastGA compatibility
+
+### FastGA 1.5.1 and 1.2 modes
+
+The default is `FastgaVersion::V1_5`. Use either of the following to reproduce FastGA 1.2 behavior:
+
+```sh
+mmat align --fastga 1.2 A.fa B.fa
+mmat compat FastGA --fastga=1.2 A.fa B.fa
+```
+
+FastGA 1.5.1 support includes:
+
+- `TMap`-based `(12,8)` closed-syncmer selection.
+- Retention of all sampled 40-mers, with frequency filtering deferred to adaptive seed merging.
+- Updated pairwise and self adaptive merging, including FastGA's thread-dependent self seed counts.
+- FastGA 1.5 `Sampled:` and seed-density counts, truncated `dv:f:` values, PAF, PSL, CIGAR, and trace reconstruction.
+- The FastGA 1.2 hash, index-time frequency filtering, ring-buffer behavior, and rounded `dv:f:` format in compatibility mode.
+
+### Soft masking
+
+- `-M` / `--soft-mask`: mask adaptive seeds in lower-case FASTA intervals.
+- `--mask-query FILE` / `--mask-target FILE`: apply one or more `.bed`, `.bed.gz`, or `.bed.bgz` files to the query or target genome.
+- Overlapping and adjacent intervals are unioned, mapped onto contigs, and converted to mask-prefix lengths (`pbg`).
+- Only seeds completely covered by a mask are removed; frequency counting occurs before mask filtering.
+- `mmat compat FastGA` supports `#`, `#mask.bed`, `-M`, and `-L:<log>`.
+
+`.1ano` files are not read directly; use standard BED files instead. Results have been checked against official FastGA with a prebuilt masked GIX.
+
+### PAF, PSL, CIGAR, and `cs:Z:`
+
+Use `-F` with FastGA-style output modifiers:
+
+```sh
+mmat align -F paf A.fa B.fa
+mmat align -F pafx A.fa B.fa
+mmat align -F pafm A.fa B.fa
+mmat align -F pafs A.fa B.fa
+mmat align -F pafS A.fa B.fa
+mmat align -F pafxs A.fa B.fa
+mmat align -F psl A.fa B.fa
+```
+
+`cg:Z:` carries the CIGAR and `cs:Z:` carries short or long base-difference strings. Reverse-strand sequences, coordinates, PSL blocks, and `-v` counts are supported. `--counts` prints FastGA-style counts and `--counts=tsv` prints a table.
+
+The following remain explicitly unsupported: symmetric seeds `-S`, `.1aln`, `.1gdb`, `.gix`, `.1ano`, and non-default `-l` / `-i`.
+
+## Parallel implementation
+
+The update covers the full alignment pipeline:
+
+- Parallel unstable sorting and stable sorting based on `(key, original_index)`.
+- Dynamically assigned index scans, parallel entry decoding, and 12-mer prefix-panel seed merging for large partitions.
+- Parallel bucket loading, sorting, and contig-pair organization.
+- `SplitPair` wave processing along independent triple boundaries for very large contig pairs.
+- Ordered replay for diagonal crossings, unknown buffer tails, and other dependencies on prior FastGA state.
+- Per-contig path caches, reusable sequence/work buffers, ordered PAF chunks, and more temporary I/O files.
+- Deterministic PAF, PSL, CIGAR, and `cs:Z:` output across thread counts.
+
+## Main implementation files
+
+| File | Purpose |
+|---|---|
+| `src/par.rs` | Parallel sorting, stable ordering, and scheduling |
+| `src/align/index.rs` | TMap, index layout, scanning, and entry construction |
+| `src/align/seeds.rs` | FastGA 1.5/1.2 adaptive merging and counts |
+| `src/align/mask.rs` | Implicit/BED masks, interval unions, and `pbg` |
+| `src/align/mod.rs` | End-to-end scheduling, memory budgets, and replay |
+| `src/align/hits.rs` | Large-pair splitting, wave tasks, and finalization |
+| `src/align/wave.rs` | Thread-local out-of-bounds state and shared flags |
+| `src/align/realign.rs` | Per-contig caches and path-workspace reuse |
+| `src/align/store.rs` | Reusable reads, temporary files, and larger blocks |
+| `src/align/paf.rs` | FastGA `dv`, CIGAR, CS, and PSL output |
+| `src/alignment.rs`, `src/paf.rs` | Short/long CS APIs and writer support |
+| `src/bin/mmat/*.rs` | CLI options, compatibility arguments, and help text |
+| `tests/align.rs` and internal test modules | Version, mask, hash, and parallel regressions |
+
+## Verification
+
+Validation performed under WSL Linux with Rust 1.91:
+
+- `cargo test --all-features --locked`: **142 passed, 4 ignored**.
+- Release build and targeted FastGA and parallel-sort tests passed.
+- Official FastGA 1.5.1 comparisons: eight pairwise output forms with 97 records each and five self-comparison forms with 501 records each, byte-identical after sorting.
+- Official prebuilt masked-GIX comparisons matched 71 masked records; implicit-plus-BED masking matched 51 records and their counts.
+- PAF, PAFX+CS, and PSL outputs matched at 1, 2, 4, 8, 16, 32, 64, and 128 threads.
+- A constructed pair with 428,976 seeds and 25 hits produced one identical result across 20 repeated runs at both 16 and 32 threads.
+- `--memory 1M` spilling, default LSF thread selection, and invalid temporary-directory handling passed.
+
+## Compatibility boundaries
+
+- FastGA's fresh-FASTA masking behavior can differ from its masked-index path because of upstream command construction. This implementation applies implicit and BED masks directly and matches official FastGA with a prebuilt masked GIX.
+- Self-comparison seed counts may vary by thread count according to FastGA's rules; PAF/PSL content remains deterministic.
+- Historical performance figures are not new FastGA 1.5.1 benchmarks. Run large-genome regressions and measure stage timings, peak memory, and parallel speedup before making new performance claims.
 
 ## Licence
 
-MIT (`LICENSE`), except the parts of `mmat align` ported from FastGA, which keep FastGA's
-BSD-style licence (`LICENSE-FastGA`).
+MIT (`LICENSE`), except the parts of `mmat align` ported from FastGA, which retain FastGA's BSD-style licence (`LICENSE-FastGA`).
